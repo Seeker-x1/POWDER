@@ -6,8 +6,8 @@ const fs = require("fs");
 const path = require("path");
 
 const root = path.resolve(__dirname, "../..");
-const ja = fs.readFileSync(path.join(root, "index.html"), "utf8");
-const en = fs.readFileSync(path.join(root, "ski-powder-hunter-en.html"), "utf8");
+const ja = fs.readFileSync(path.join(root, "index.html"), "utf8").replace(/\r\n/g, "\n");
+const en = fs.readFileSync(path.join(root, "ski-powder-hunter-en.html"), "utf8").replace(/\r\n/g, "\n");
 
 const pairs = [
   ["function openFocusFromRanking", "function openFocusFromRanking"],
@@ -35,7 +35,53 @@ const pairs = [
   ["recenterMapForFromMapDetail", "recenterMapForFromMapDetail"],
   ["getMobileMapSheetPaddingPx", "getMobileMapSheetPaddingPx"],
   [".leaflet-control-zoom{display:none!important}", ".leaflet-control-zoom{display:none!important}"],
+  // 近くのアメダス実測（Stage 2）。表示専用で、JA/EN が同じ場所に出ること。
+  ["scripts/amedas-nearby.js", "scripts/amedas-nearby.js"],
+  ["function amedasNearbyHtml", "function amedasNearbyHtml"],
+  ["AmedasNearby.renderFor(id, \"ja\")", "AmedasNearby.renderFor(id, \"en\")"],
+  ["AmedasNearby.load()", "AmedasNearby.load()"],
+  ["AmedasNearby.yesterdayMaxFor(", "AmedasNearby.yesterdayMaxFor("],
+  ["function jmaSnowfallObsFresh", "function jmaSnowfallObsFresh"],
+  // 気象庁の積雪深・日最深・降雪にも同じ 72 時間ガードを掛ける（JA/EN で同一）
+  ["function jmaTimeFresh", "function jmaTimeFresh"],
+  ["function jmaDepthMaxObsFresh", "function jmaDepthMaxObsFresh"],
+  ["function jmaWithFreshDepth", "function jmaWithFreshDepth"],
+  // 積雪深は「気象庁の積雪観測点より近い primary のアメダス実測」を優先（JA/EN で同一）
+  ["function pickDepthObservation", "function pickDepthObservation"],
+  ["function jmaDepthRowShown", "function jmaDepthRowShown"],
+  ["function getDisplaySnowDepth(resortId, jma, daily, resort){\n  jma = pickDepthObservation(resortId, jmaWithFreshDepth(jma));", "function getDisplaySnowDepth(resortId, jma, daily, resort){\n  jma = pickDepthObservation(resortId, jmaWithFreshDepth(jma));"],
+  ["function getDepthForRanking(resortId, jma, daily, resort){\n  jma = pickDepthObservation(resortId, jmaWithFreshDepth(jma));", "function getDepthForRanking(resortId, jma, daily, resort){\n  jma = pickDepthObservation(resortId, jmaWithFreshDepth(jma));"],
+  ["const jma = jmaRaw && jmaSnowfallObsFresh(jmaRaw) ? jmaRaw : null;", "const jma = jmaRaw && jmaSnowfallObsFresh(jmaRaw) ? jmaRaw : null;"],
+  ["${jmaDepthRowShown(r.id, jma) ?", "${jmaDepthRowShown(r.id, jma) ?"],
+  ["${jmaDepthRowShown(id, jma) ?", "${jmaDepthRowShown(id, jma) ?"],
+  ["${targetDayOffset===0 ? amedasNearbyHtml(r.id) : \"\"}\n      ${stripHtml}", "${targetDayOffset===0 ? amedasNearbyHtml(r.id) : \"\"}\n      ${stripHtml}"],
+  ["${dayChipsHtml}\n      ${targetDayOffset===0 ? amedasNearbyHtml(r.id) : \"\"}\n      ${l2Html}", "${dayChipsHtml}\n      ${targetDayOffset===0 ? amedasNearbyHtml(r.id) : \"\"}\n      ${l2Html}"],
+  ["${targetDayOffset===0 ? amedasNearbyHtml(id) : \"\"}", "${targetDayOffset===0 ? amedasNearbyHtml(id) : \"\"}"],
+  ["hourlyHtml + (targetDayOffset===0 ? amedasNearbyHtml(id) : \"\")", "hourlyHtml + (targetDayOffset===0 ? amedasNearbyHtml(id) : \"\")"],
 ];
+
+// パウダースコア・降雪量の関数は、アメダス実測を参照してはいけない。
+// アメダスを積雪深に使う入口は pickDepthObservation の1か所だけ。
+const forbidden = ["calcPowderScore", "getSnowfallAdjusted", "getSnowfallForDisplay"];
+for (const [label, src] of [["JA", ja], ["EN", en]]) {
+  for (const name of forbidden) {
+    const re = new RegExp("function " + name + "\\b[\\s\\S]*?\\n}\\n");
+    const m = src.match(re);
+    if (!m) {
+      console.error(`[FAIL] ${label}: function ${name} not found (guard would be vacuous)`);
+      process.exit(1);
+    }
+    if (/AmedasNearby|amedasNearby|pickDepthObservation/.test(m[0])) {
+      console.error(`[FAIL] ${label}: ${name} must not read AMeDAS nearby data`);
+      process.exit(1);
+    }
+  }
+  const entry = (src.match(/AmedasNearby\.depthObservationFor\(/g) || []).length;
+  if (entry !== 1) {
+    console.error(`[FAIL] ${label}: AmedasNearby.depthObservationFor must be called in exactly one place (found ${entry})`);
+    process.exit(1);
+  }
+}
 
 let failed = false;
 for (const [jaToken, enToken] of pairs) {

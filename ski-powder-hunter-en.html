@@ -274,6 +274,13 @@ header .header-inner{display:flex;align-items:center;justify-content:space-betwe
 .pw-card.selected::before{background:var(--accent)}
 .pw-card > *{position:relative;z-index:1}
 .pw-card-header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px}
+.pw-card-details{margin-top:8px;border-top:1px solid var(--border);padding-top:2px}
+.pw-card-details__summary{font-size:11px;color:var(--text-dim);cursor:pointer;list-style:none;padding:6px 0;user-select:none}
+.pw-card-details>summary::-webkit-details-marker{display:none}
+.pw-card-details__summary::before{content:"+ ";color:var(--accent);font-weight:700}
+.pw-card-details[open]>.pw-card-details__summary::before{content:"− "}
+.pw-card-details[open]>.pw-card-details__summary{margin-bottom:4px}
+.pw-card-details__body{padding-bottom:2px}
 .pw-name{font-size:13px;font-weight:700;color:#fff}
 .resort-name-signs{font-size:10px;color:var(--text-dim);opacity:.9}
 .pw-pref{font-size:10px;color:var(--text-dim);font-family:"Space Mono",monospace;margin-top:1px}
@@ -2595,8 +2602,9 @@ function setTargetDayOffset(offset){
   if(Number.isNaN(n) || n<0 || n>6) return;
   if(n===targetDayOffset) return;
   targetDayOffset = n;
+  refreshAllDateRails();
   syncDateButtonsActive();
-  renderTop10();
+  if(!shouldDeferTop10Render()) renderTop10();
   renderList();
   refreshMarkers();
 }
@@ -2887,10 +2895,9 @@ function syncDateButtonsActive(){
   scheduleEnsureDateStripVisible();
 }
 function initDateButtons(){
-  renderDateButtonsInto("date-btns");
+  refreshAllDateRails();
 }
 function initTopDateButtons(){
-  renderDateButtonsInto("map-date-btns");
   const topSortEl = document.getElementById("top-sort-select");
   if(topSortEl){
     topSortEl.value = topSortMode;
@@ -3799,6 +3806,7 @@ function loadTopPrefsFromStorage(){
 // ─── Top 10 ranking (トップ用) ─────────────────────────────────
 // マップと同一: 取得済みの全ゲレンデからパウダースコアでTOP10を算出（注目40件に限定しない）
 function renderTop10(){
+  if(shouldDeferTop10Render()) return;
   const regionOnly = RESORTS.filter(topListFilter);
   const regionFiltered = regionOnly.filter(matchesSearchQuery);
   const withData = regionFiltered.filter(r=>{
@@ -3984,10 +3992,57 @@ function syncMapPins(){
     else{if(map.hasLayer(markers[r.id]))map.removeLayer(markers[r.id]);}
   });
 }
+let lastMarkerSelectedId = null;
+let dateRailLayoutMode = null;
+function isMapViewVisible(){
+  const vm = document.getElementById("view-map");
+  return !!(vm && vm.style.display === "flex");
+}
+function isMobileViewport(){
+  return typeof window!=="undefined" && window.innerWidth <= 700;
+}
+function shouldDeferTop10Render(){
+  return isMapViewVisible();
+}
+function shouldDeferSidebarListRender(){
+  return isMapViewVisible() && isMobileViewport();
+}
+function activeDateRailContainerId(){
+  return isMobileViewport() ? "map-date-btns" : "date-btns";
+}
+function refreshAllDateRails(){
+  const mode = isMobileViewport() ? "mob" : "desk";
+  if(dateRailLayoutMode != null && dateRailLayoutMode !== mode){
+    const idle = mode === "mob" ? "date-btns" : "map-date-btns";
+    const idleEl = document.getElementById(idle);
+    if(idleEl) idleEl.innerHTML = "";
+  }
+  dateRailLayoutMode = mode;
+  const primary = activeDateRailContainerId();
+  renderDateButtonsInto(primary);
+  const idle = primary === "date-btns" ? "map-date-btns" : "date-btns";
+  const idleEl = document.getElementById(idle);
+  if(idleEl) idleEl.innerHTML = "";
+}
+function onDateRailLayoutMaybeChanged(){
+  const mode = isMobileViewport() ? "mob" : "desk";
+  if(mode === dateRailLayoutMode) return;
+  refreshAllDateRails();
+  syncDateButtonsActive();
+}
+if(typeof window!=="undefined"){
+  let dateRailResizeTimer = null;
+  window.addEventListener("resize", function(){
+    if(dateRailResizeTimer) clearTimeout(dateRailResizeTimer);
+    dateRailResizeTimer = setTimeout(onDateRailLayoutMaybeChanged, 200);
+  });
+}
 function renderList(){
   const filtered = getFiltered();
-  document.getElementById("count").textContent = filtered.length;
+  const countEl = document.getElementById("count");
+  if(countEl) countEl.textContent = filtered.length;
   syncMapPins();
+  if(shouldDeferSidebarListRender()) return;
 
   const list = document.getElementById("resort-list");
   const toShow = filtered.slice(0,60);
@@ -4230,6 +4285,7 @@ function renderList(){
       scoreBadge=`<div class="pw-score-badge"><div style="font-size:10px;color:var(--text-dim);text-align:center">--</div></div>`;
     }
 
+    const detailOpen = sel ? " open" : "";
     return`<div class="pw-card${sel?" selected":""}${inSeason?"":" operating-closed"}" id="card-${r.id}" onclick="openFocusFromMap(${r.id})">
       <div class="pw-card-header">
         <div>
@@ -4239,20 +4295,23 @@ function renderList(){
         </div>
         ${scoreBadge}
       </div>
-      ${barsHtml}
-      ${summaryHtml}
-      ${snowOutlookHtml(r.id, daily, r)}
-      ${targetDayOffset===0 ? amedasNearbyHtml(r.id) : ""}
-      ${stripHtml}
       ${weatherHtml}
+      ${snowOutlookHtml(r.id, daily, r)}
+      ${stripHtml}
+      <details class="pw-card-details"${detailOpen} onclick="event.stopPropagation()">
+        <summary class="pw-card-details__summary">Charts · hourly · nearby AMeDAS</summary>
+        <div class="pw-card-details__body">
+          ${barsHtml}
+          ${summaryHtml}
+          ${targetDayOffset===0 ? amedasNearbyHtml(r.id) : ""}
+        </div>
+      </details>
     </div>`;
   }).join("");
 
   if(filtered.length>60){
     list.innerHTML+=`<div style="padding:10px;text-align:center;font-size:11px;color:var(--text-dim)">${filtered.length-60} more — narrow region to see all</div>`;
   }
-  renderDateButtonsInto("date-btns");
-  renderDateButtonsInto("map-date-btns");
 }
 
 // Partner shop: show on map (different pin) and in resort popup "nearby" section
@@ -4659,7 +4718,7 @@ function selectResort(id, opts){
   selectedId=id;
   const r=RESORT_MAP[id];
   if(!r) return;
-  refreshMarkers();
+  refreshMarkers({scope:"selection"});
   const isMobilePopup = (typeof window!=="undefined" && window.innerWidth<=700);
   if(markers[id] && !map.hasLayer(markers[id])) markers[id].addTo(map);
   if(currentPopup) map.closePopup(currentPopup);
@@ -5870,14 +5929,49 @@ function markerLabel(r){
   return cm!=null ? Math.round(cm)+"" : "?";
 }
 
-function createMarker(r){
+function markerIconDimensions(){
+  const mob = typeof window!=="undefined" && window.innerWidth<=700;
+  return mob ? {iw:44,ih:52,iax:22,iay:47} : {iw:38,ih:46,iax:19,iay:42};
+}
+function buildMarkerIconHtml(r){
   const c=markerColor(r),lbl=markerLabel(r);
   const selClass = (selectedId===r.id) ? " is-selected" : "";
   const narrowClass = lbl.length>2 ? " m-pin-inner--narrow" : "";
-  const mob = typeof window!=="undefined" && window.innerWidth<=700;
-  const iw = mob ? 44 : 38, ih = mob ? 52 : 46, iax = mob ? 22 : 19, iay = mob ? 47 : 42;
-  const html=`<div class="custom-marker${selClass}"><div class="m-pin" style="background:${c}22;border-color:${c}66"><span class="m-pin-inner${narrowClass}" style="color:${c}">${lbl}</span></div><span class="m-snow" style="color:${c}">cm</span></div>`;
-  const icon=L.divIcon({html,className:"",iconSize:[iw,ih],iconAnchor:[iax,iay]});
+  return `<div class="custom-marker${selClass}"><div class="m-pin" style="background:${c}22;border-color:${c}66"><span class="m-pin-inner${narrowClass}" style="color:${c}">${lbl}</span></div><span class="m-snow" style="color:${c}">cm</span></div>`;
+}
+function setMarkerIcon(r){
+  if(!markers[r.id]){
+    markers[r.id]=createMarker(r);
+    return;
+  }
+  const d=markerIconDimensions();
+  const html=buildMarkerIconHtml(r);
+  markers[r.id].setIcon(L.divIcon({html,className:"",iconSize:[d.iw,d.ih],iconAnchor:[d.iax,d.iay]}));
+}
+function refreshMarkerIcons(scope){
+  scope = scope || "all";
+  if(scope==="selection"){
+    const ids=[];
+    if(lastMarkerSelectedId!=null && RESORT_MAP[lastMarkerSelectedId]) ids.push(lastMarkerSelectedId);
+    if(selectedId!=null && RESORT_MAP[selectedId] && ids.indexOf(selectedId)<0) ids.push(selectedId);
+    ids.forEach(function(id){ setMarkerIcon(RESORT_MAP[id]); });
+    lastMarkerSelectedId = selectedId;
+  } else {
+    RESORTS.forEach(function(r){ setMarkerIcon(r); });
+  }
+  applyMarkerLayers(getCurrentMapVisibleIds());
+}
+function recreateAllMarkers(){
+  RESORTS.forEach(function(r){
+    if(markers[r.id]) map.removeLayer(markers[r.id]);
+    markers[r.id]=createMarker(r);
+  });
+  applyMarkerLayers(getCurrentMapVisibleIds());
+}
+function createMarker(r){
+  const d=markerIconDimensions();
+  const html=buildMarkerIconHtml(r);
+  const icon=L.divIcon({html,className:"",iconSize:[d.iw,d.ih],iconAnchor:[d.iax,d.iay]});
   const m=L.marker([r.lat,r.lng],{icon});
   m.on("click",()=>openFocusFromMap(r.id));
   return m;
@@ -5940,13 +6034,13 @@ function getCurrentMapVisibleIds(){
   return mapVisibleIds;
 }
 
-function refreshMarkers(){
-  const mapVisibleIds = getCurrentMapVisibleIds();
-  RESORTS.forEach(r=>{
-    if(markers[r.id]) map.removeLayer(markers[r.id]);
-    markers[r.id]=createMarker(r);
-  });
-  applyMarkerLayers(mapVisibleIds);
+function refreshMarkers(opts){
+  opts = opts || {};
+  if(opts.full){
+    recreateAllMarkers();
+    return;
+  }
+  refreshMarkerIcons(opts.scope === "selection" ? "selection" : "all");
 }
 
 // ─── Events ────────────────────────────────────────────────────
@@ -5979,8 +6073,8 @@ document.querySelectorAll(".region-pill").forEach(p=>{
     queueFetch(FETCH_ALL_ON_LOAD ? regionIds : regionIds.slice(0,50));
 
     renderList();
-    renderDateButtonsInto("date-btns");
-    renderDateButtonsInto("map-date-btns");
+    refreshAllDateRails();
+    syncDateButtonsActive();
     if(activeRegion!=="all"){
       const pts=RESORTS.filter(r=>regionIds.includes(r.id));
       if(pts.length>0){
@@ -6000,7 +6094,7 @@ function setSearchQuery(q){
   const c = document.getElementById("search-input-map-overlay");
   if(c && c.value!==searchQuery) c.value = searchQuery;
   renderList();
-  renderTop10();
+  if(!shouldDeferTop10Render()) renderTop10();
 }
 document.getElementById("search-input").addEventListener("input",e=>{
   setSearchQuery(e.target.value);
@@ -6043,7 +6137,7 @@ document.getElementById("btn-map-all").addEventListener("click",()=>{
 
 // Re-render markers when weather comes in
 setInterval(()=>{
-  refreshMarkers();
+  refreshMarkerIcons("all");
 },5000);
 
 // ─── Events (TOP region modal) ─────────────────────────────────
@@ -6138,6 +6232,8 @@ function showTopView(){
   document.body.classList.remove("map-view-active");
   document.getElementById("view-top").style.display="flex";
   document.getElementById("view-map").style.display="none";
+  renderTop10();
+  renderList();
   document.getElementById("link-to-top").style.display="none";
   const btnFetch = document.getElementById("btn-fetch-remaining");
   if(btnFetch) btnFetch.style.display = "";
@@ -6167,6 +6263,8 @@ function showMapView(openResortId){
   setTimeout(()=>{
     map.invalidateSize();
     syncMapPins();
+    refreshAllDateRails();
+    syncDateButtonsActive();
     if(openResortId!=null&&openResortId!=="") openFocusFromRanking(openResortId);
     if(typeof updateDateScrollAffordance==="function") updateDateScrollAffordance();
   },150);

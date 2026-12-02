@@ -135,11 +135,11 @@ test.describe("desktop map JMA toggle", () => {
     hasTouch: false,
   });
 
-  test("8) OFF / 3h / 6h radios", async ({ page }) => {
+  test("8) OFF / 3h / 6h / 12h radios", async ({ page }) => {
     await enterMap(page, JA);
     const panel = page.locator("#jma-toggle");
     await expect(panel).toBeVisible();
-    for (const value of ["3h", "6h", ""]) {
+    for (const value of ["3h", "6h", "12h", ""]) {
       await panel.locator(`input[name="jma-snow-kind"][value="${value}"]`).click();
       await expect(panel.locator(`input[name="jma-snow-kind"][value="${value}"]`)).toBeChecked();
     }

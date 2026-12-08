@@ -54,6 +54,8 @@ const pairs = [
   ["function prevDayCloseCm(", "function prevDayCloseCm("],
   ["function prevDay24hCm(", "function prevDay24hCm("],
   ["function formatPrevDaySnowPairText(", "function formatPrevDaySnowPairText("],
+  ["function markerSnowSourceBadge(", "function markerSnowSourceBadge("],
+  ["scripts/lib/amedas-fusion.js", "scripts/lib/amedas-fusion.js"],
   ["prev_day_15_24_snow_cm_est", "prev_day_15_24_snow_cm_est"],
   ["function yesterdayDaySelectable(", "function yesterdayDaySelectable("],
   ["function jmaSnowfallObsFresh", "function jmaSnowfallObsFresh"],

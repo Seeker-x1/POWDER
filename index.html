@@ -601,6 +601,8 @@ header .header-inner{display:flex;align-items:center;justify-content:space-betwe
 .m-pin{width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);display:flex;align-items:center;justify-content:center;border:2px solid rgba(255,255,255,.2);box-shadow:0 2px 8px rgba(0,0,0,.5)}
 .m-pin-inner{transform:rotate(45deg);font-size:11px;line-height:1;font-family:"Space Mono",monospace;font-weight:700}
 .m-pin-inner--narrow{font-size:9px}
+.m-pin-src{position:absolute;right:-2px;top:-2px;transform:rotate(45deg);font-size:8px;line-height:1;padding:1px 3px;border-radius:4px;background:rgba(0,0,0,.55);color:#fff;font-weight:700;font-family:system-ui,sans-serif}
+.m-pin{position:relative}
 .m-snow{font-family:"Space Mono",monospace;font-size:9px;font-weight:700;color:#fff;margin-top:1px;text-shadow:0 1px 3px rgba(0,0,0,.8);white-space:nowrap}
 .custom-cluster-marker{width:34px;height:34px;border-radius:999px;background:rgba(77,217,196,.22);border:2px solid rgba(77,217,196,.75);color:#dffaf5;display:flex;align-items:center;justify-content:center;font-family:"Space Mono",monospace;font-size:12px;font-weight:700;box-shadow:0 4px 12px rgba(0,0,0,.45)}
 @media (max-width:700px){
@@ -2568,6 +2570,7 @@ header .header-inner{display:flex;align-items:center;justify-content:space-betwe
 </div><!-- /view-map -->
 
 <script src="scripts/focus-view-ranking.js"></script>
+<script src="scripts/lib/amedas-fusion.js"></script>
 <script src="scripts/amedas-windows.js"></script>
 <script src="scripts/amedas-nearby.js"></script>
 <script src="scripts/snow-outlook.js"></script>
@@ -3022,6 +3025,7 @@ function getPrevDayDisplayForResort(id, dayOffset, daily, resort){
       try{
         const a = AmedasNearby.prevDayFor(id);
         if(a && (a.h15_24!=null || a.h15_18!=null || a.h18_24!=null || a.total!=null)){
+          const fused = a.fusion_n > 1;
           return {
             total: a.h15_24,
             totalClose: a.h15_24,
@@ -3030,10 +3034,12 @@ function getPrevDayDisplayForResort(id, dayOffset, daily, resort){
             h18_24: a.h18_24,
             h12_18: a.h12_18,
             jst: a.jst,
-            sourceLabel: "アメダス",
+            sourceLabel: fused ? "アメダス（"+a.fusion_n+"点融合）" : "アメダス",
             sourceNearby: a.tier==="reference",
             sourceKind: "amedas",
-            ruleTitle: "気象庁アメダスの毎時降雪を合計（0–24時・15–24時はいずれも実測）。"
+            ruleTitle: fused
+              ? "近傍"+a.fusion_n+"観測点の毎時降雪を距離・山頂標高差で加重平均（0–24時・15–24時は実測）。"
+              : "気象庁アメダスの毎時降雪を合計（0–24時・15–24時はいずれも実測）。"
           };
         }
       }catch(e){}
@@ -6694,11 +6700,23 @@ function markerIconDimensions(){
   const mob = typeof window!=="undefined" && window.innerWidth<=700;
   return mob ? {iw:44,ih:52,iax:22,iay:47} : {iw:38,ih:46,iax:19,iay:42};
 }
+function markerSnowSourceBadge(r){
+  const snowD = getSnowfallForDisplay(r.id, targetDayOffset);
+  if(!snowD || !snowD.source) return { abbrev:"", title:"" };
+  const title = (snowD.sourceTitle||"") + (snowD.fromNearby ? "（付近推定）" : "");
+  if(snowD.source==="jma_observed") return { abbrev:"実", title: title || "気象庁・アメダス観測" };
+  if(snowD.source==="jma_mesh") return { abbrev:"メ", title: title || "気象庁メッシュ" };
+  if(snowD.source==="nearby") return { abbrev:"近", title: title || "近隣ゲレンデ推定" };
+  if(snowD.source==="model") return { abbrev:"予", title: title || "Open-Meteo予報" };
+  return { abbrev:"", title:"" };
+}
 function buildMarkerIconHtml(r){
   const c=markerColor(r),lbl=markerLabel(r);
   const selClass = (selectedId===r.id) ? " is-selected" : "";
   const narrowClass = lbl.length>2 ? " m-pin-inner--narrow" : "";
-  return `<div class="custom-marker${selClass}"><div class="m-pin" style="background:${c};border-color:rgba(255,255,255,0.42)"><span class="m-pin-inner${narrowClass}" style="color:#fff">${lbl}</span></div><span class="m-snow">cm</span></div>`;
+  const src = markerSnowSourceBadge(r);
+  const srcSpan = src.abbrev ? `<span class="m-pin-src" title="${String(src.title).replace(/"/g,"&quot;")}">${src.abbrev}</span>` : "";
+  return `<div class="custom-marker${selClass}"><div class="m-pin" style="background:${c};border-color:rgba(255,255,255,0.42)"><span class="m-pin-inner${narrowClass}" style="color:#fff">${lbl}</span>${srcSpan}</div><span class="m-snow">cm</span></div>`;
 }
 function setMarkerIcon(r){
   if(!markers[r.id]){

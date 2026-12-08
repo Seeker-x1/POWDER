@@ -688,7 +688,8 @@ header .header-inner{display:flex;align-items:center;justify-content:space-betwe
   transition:border-color .15s,background .15s;
   scroll-snap-align:start;
 }
-.tw-strip-cell[data-slot="prev"],.tw-strip-cell.tw-strip-cell--prev{cursor:default;opacity:.88}
+.tw-strip-cell[data-slot="prev"].tw-strip-cell--disabled,.tw-strip-cell.tw-strip-cell--prev.tw-strip-cell--disabled{cursor:default;opacity:.88}
+.tw-strip-cell[data-slot="prev"]:not(.tw-strip-cell--disabled),.tw-strip-cell.tw-strip-cell--prev:not(.tw-strip-cell--disabled){cursor:pointer;opacity:1}
 .tw-strip-cell--active{
   border-color:rgba(77,217,196,.55);
   background:rgba(77,217,196,.08);
@@ -819,6 +820,8 @@ header .header-inner{display:flex;align-items:center;justify-content:space-betwe
 .view-top .top-card-name{font-size:14px;font-weight:700;color:#fff}
 .view-top .top-card-pref{font-size:11px;color:var(--text-dim);font-family:"Space Mono",monospace;margin-top:2px}
 .view-top .top-card-meta{font-size:14px;color:var(--text-dim);margin-top:8px;display:flex;gap:12px;flex-wrap:wrap}
+.view-top .top-card-meta--yesterday{font-size:13px;line-height:1.45}
+.view-top .top-card-score--muted{opacity:.55}
 .view-top .top-card-score{text-align:right;flex-shrink:0}
 .view-top .top-card-score-num{font-family:"Space Mono",monospace;font-size:26px;font-weight:700;line-height:1}
 .view-top .top-card-score-label{font-size:9px;letter-spacing:1px}
@@ -2806,11 +2809,13 @@ function mergeJmaPrevDayHourlyPayload(payload){
     const total = sumJmaPrevSnowHourRange(st.precip_mm, st.temp_c, 0, 24);
     const h1218 = sumJmaPrevSnowHourRange(st.precip_mm, st.temp_c, 12, 18);
     const h1824 = sumJmaPrevSnowHourRange(st.precip_mm, st.temp_c, 18, 24);
+    const h1524 = sumJmaPrevSnowHourRange(st.precip_mm, st.temp_c, 15, 24);
     if(total===null||h1218===null||h1824===null) continue;
     entry.prev_day_jst = payload.calendar_day_jst;
     entry.prev_day_total_snow_cm_est = Math.round(total*10)/10;
     entry.prev_day_12_18_snow_cm_est = Math.round(h1218*10)/10;
     entry.prev_day_18_24_snow_cm_est = Math.round(h1824*10)/10;
+    if(h1524!=null) entry.prev_day_15_24_snow_cm_est = Math.round(h1524*10)/10;
   }
   updatePrevDayJmaChips();
 }
@@ -2831,8 +2836,11 @@ function getJmaPrevDaySnowForResort(id){
     fallbackJst = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
   }
   const note = (jmaPrevDayMeta&&jmaPrevDayMeta.rule_note_en)||JMA_PREV_SNOW_RULE_TITLE_EN;
+  const close = src.prev_day_15_24_snow_cm_est!=null ? src.prev_day_15_24_snow_cm_est : null;
   return {
-    total,
+    total: close!=null ? close : total,
+    totalClose: close,
+    total24h: total,
     h12_18: src.prev_day_12_18_snow_cm_est,
     h18_24: src.prev_day_18_24_snow_cm_est,
     jst: src.prev_day_jst||fallbackJst,
@@ -2845,6 +2853,29 @@ function formatJstCalendarShort(ymd){
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd.trim());
   if(!m) return ymd;
   return `${parseInt(m[2],10)}/${parseInt(m[3],10)}`;
+}
+function prevDayCloseCm(pd){
+  if(!pd) return null;
+  return pd.totalClose!=null ? pd.totalClose : pd.total;
+}
+function prevDay24hCm(pd){
+  if(!pd || pd.total24h==null) return null;
+  return pd.total24h;
+}
+function fmtSnowCmShort(v){
+  if(v==null||!Number.isFinite(v)) return "—";
+  return (v>=10 ? v.toFixed(0) : v.toFixed(1))+"cm";
+}
+function formatPrevDaySnowPairText(pd, en){
+  const close = prevDayCloseCm(pd);
+  const h24 = prevDay24hCm(pd);
+  const closeLbl = en ? "15–24h" : "15–24時";
+  const h24Lbl = en ? "24h" : "24h";
+  const obsTag = pd && pd.sourceKind==="amedas" ? (en ? " (obs)" : "・実測") : "";
+  const parts = [];
+  if(close!=null) parts.push(closeLbl+" "+fmtSnowCmShort(close)+obsTag);
+  if(h24!=null) parts.push(h24Lbl+" "+fmtSnowCmShort(h24)+obsTag);
+  return parts.length ? parts.join(" · ") : "—";
 }
 function updatePrevDayJmaChips(){
   const chip = document.getElementById("prev-day-jma-chip");
@@ -2977,9 +3008,15 @@ const GSI_RELIEF_STORAGE_KEY = "powder_gsi_relief_v1";
 // ─── Dates ─────────────────────────────────────────────────────
 function setTargetDayOffset(offset){
   const n = parseInt(offset,10);
-  if(Number.isNaN(n) || n<0 || n>6) return;
+  if(Number.isNaN(n) || n<-1 || n>6) return;
   if(n===targetDayOffset) return;
   targetDayOffset = n;
+  if(n===-1){
+    topSortMode = "observed";
+    try{ localStorage.setItem("powder.topSort", topSortMode); }catch(e){}
+    const topSortEl = document.getElementById("top-sort-select");
+    if(topSortEl) topSortEl.value = "observed";
+  }
   refreshAllDateRails();
   syncDateButtonsActive();
   if(!shouldDeferTop10Render()) renderTop10();
@@ -3005,6 +3042,7 @@ function formatDateKey(d){
 // 選択中エリアの、指定日の「パウダースコアが>0のゲレンデ」に絞った予想降雪の最大値（cm）。
 // つまり、リスト側で「全部スコア0」の日付はここも「—」になるように揃える。
 function getRegionSnowfallForDay(dayOffset){
+  if(dayOffset===-1) return getRegionPrevDaySnowForOffset(0);
   const filtered = getFiltered();
   let max = 0;
   let hasAny = false;
@@ -3035,7 +3073,9 @@ function getPrevDayDisplayForResort(id, dayOffset, daily, resort){
         const a = AmedasNearby.prevDayFor(id);
         if(a && (a.h15_24!=null || a.h15_18!=null || a.h18_24!=null || a.total!=null)){
           return {
-            total: a.h15_24!=null ? a.h15_24 : a.total,
+            total: a.h15_24,
+            totalClose: a.h15_24,
+            total24h: a.total,
             h15_18: a.h15_18,
             h18_24: a.h18_24,
             h12_18: a.h12_18,
@@ -3043,13 +3083,13 @@ function getPrevDayDisplayForResort(id, dayOffset, daily, resort){
             sourceLabel: "AMeDAS",
             sourceNearby: a.tier==="reference",
             sourceKind: "amedas",
-            ruleTitle: "Sum of JMA AMeDAS hourly snowfall. After closing = 15:00–24:00."
+            ruleTitle: "Sum of JMA AMeDAS hourly snowfall (0–24h and 15–24h, both observed when shown)."
           };
         }
       }catch(e){}
     }
     const j = getJmaPrevDaySnowForResort(id);
-    return j ? { total:j.total, h12_18:j.h12_18, h18_24:j.h18_24, h15_18:null, jst:j.jst, sourceLabel:"JMA", sourceNearby:!!j.sourceNearby, sourceKind:"jma-est", ruleTitle:j.ruleTitle } : null;
+    return j ? { total:j.total, totalClose:j.totalClose, total24h:j.total24h, h12_18:j.h12_18, h18_24:j.h18_24, h15_18:null, jst:j.jst, sourceLabel:"JMA", sourceNearby:!!j.sourceNearby, sourceKind:"jma-est", ruleTitle:j.ruleTitle } : null;
   }
   if(!daily || daily==="loading" || !Array.isArray(daily.hourly_snowfall)) return null;
   const dayIdx = getDayIndex(daily, dayOffset);
@@ -3061,9 +3101,10 @@ function getPrevDayDisplayForResort(id, dayOffset, daily, resort){
   const h15 = sum(snowArr, basePrev+15, basePrev+18)/10;
   const h18 = sum(snowArr, basePrev+18, basePrev+24)/10;
   const totalClose = sum(snowArr, basePrev+15, basePrev+24)/10;
+  const total24h = sum(snowArr, basePrev+0, basePrev+24)/10;
   const d = getDates()[dayOffset-1];
   const jst = d ? `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}` : null;
-  return { total:totalClose, h15_18:h15, h18_24:h18, h12_18:h15, jst, sourceLabel:"D-1 forecast", sourceNearby:false, sourceKind:"forecast", ruleTitle:"Open-Meteo D-1 forecast. After closing = 15:00–24:00." };
+  return { total:totalClose, totalClose, total24h, h15_18:h15, h18_24:h18, h12_18:h15, jst, sourceLabel:"D-1 forecast", sourceNearby:false, sourceKind:"forecast", ruleTitle:"Open-Meteo D-1 forecast; 0–24h and 15–24h shown separately." };
 }
 
 /** Observed → upcoming one-liner. Today only. Display only. */
@@ -3086,11 +3127,37 @@ function snowOutlookHtml(id, daily, resort){
 }
 
 function observedSnowCm(id){
+  if(targetDayOffset===-1){
+    const daily = weatherCache[id];
+    const r = RESORT_MAP[id];
+    const pd = getPrevDayDisplayForResort(id, 0, daily, r);
+    const close = prevDayCloseCm(pd);
+    return close!=null ? close : null;
+  }
   if(typeof AmedasNearby==="undefined") return null;
   try{
     const a = AmedasNearby.afterTotalFor(id);
     return a && a.cm!=null ? a.cm : null;
   }catch(e){ return null; }
+}
+function getTargetCalendarDate(){
+  const base = getDates()[0];
+  const d = new Date(base);
+  d.setDate(d.getDate() + targetDayOffset);
+  return d;
+}
+function getTargetDayTitleEn(){
+  if(targetDayOffset===-1) return "Yesterday";
+  const d = getTargetCalendarDate();
+  return (d.getMonth()+1)+"/"+d.getDate();
+}
+function yesterdayDaySelectable(){
+  if(getRegionPrevDaySnowForOffset(0)!=null) return true;
+  const filtered = RESORTS.filter(function(r){ return weatherCache[r.id]&&weatherCache[r.id]!=="loading"; });
+  return filtered.some(function(r){
+    const pd = getPrevDayDisplayForResort(r.id, 0, weatherCache[r.id], r);
+    return pd && pd.total!=null;
+  });
 }
 
 function updateDateStripChipWidths(){
@@ -3127,6 +3194,10 @@ function ensureActiveDateChipVisible(trackId){
   if(!active) return;
   const maxScroll = Math.max(0, vp.scrollWidth - vp.clientWidth);
   if(typeof targetDayOffset==="number" && targetDayOffset <= 3){
+    vp.scrollLeft = 0;
+    return;
+  }
+  if(targetDayOffset===-1){
     vp.scrollLeft = 0;
     return;
   }
@@ -3218,15 +3289,16 @@ function renderDateButtonsInto(containerId){
     prevFromAmedas = prevSnow!=null;
   }
   const prevMissing = prevSnow==null;
-  const prevTitleAttr = prevFromAmedas ? ' title="Nearby AMeDAS observation (prior day, max of listed resorts)"' : "";
+  const prevSelectable = yesterdayDaySelectable();
+  const prevTitleAttr = prevFromAmedas ? ' title="Nearby AMeDAS observation (prior day, max of listed resorts)"' : ' title="Yesterday overnight snow & depth (AMeDAS/JMA/Open-Meteo)"';
   const prevSnowLine = !prevMissing ? `❄${Number(prevSnow).toFixed(1)}cm` : "—";
   const prevDayName = dayNames[prevDate.getDay()];
-  const prevMm = (prevDate.getMonth()+1).toString().padStart(2,"0");
-  const prevDd = prevDate.getDate().toString().padStart(2,"0");
+  const prevActive = targetDayOffset===-1;
+  const prevDisabledAttr = prevSelectable ? "" : ' disabled aria-disabled="true"';
   const isMapRail = containerId==="map-date-btns";
   const prevHtml = isMapRail
-    ? `<button type="button" class="date-card date-card--prev${prevMissing?" zero":""}" data-offset="-1" disabled aria-disabled="true"${prevTitleAttr}><div class="date-card__d">${prevMm}/${prevDd}</div><div class="date-card__s">Prev(${prevDayName})</div><div class="date-card__jma-slot" id="map-rail-jma-slot" style="display:none"></div><div class="date-card__snow">${prevSnowLine}</div></button>`
-    : `<button class="date-btn date-btn-prev${prevMissing?" zero":""}" data-offset="-1" disabled aria-disabled="true"${prevTitleAttr}><span class="date-num">${prevMm}/${prevDd}</span><span class="date-day">Prev(${prevDayName})</span>${!prevMissing ? `<span class="date-snow">❄${Number(prevSnow).toFixed(1)}cm</span>` : `<span class="date-snow">—</span>`}</button>`;
+    ? `<button type="button" class="date-card date-card--prev${prevMissing?" zero":""}${prevActive?" is-active":""}" data-offset="-1"${prevDisabledAttr}${prevTitleAttr}><div class="date-card__d">Yesterday</div><div class="date-card__s">(${prevDayName})</div><div class="date-card__jma-slot" id="map-rail-jma-slot" style="display:none"></div><div class="date-card__snow">${prevSnowLine}</div></button>`
+    : `<button class="date-btn date-btn-prev${prevMissing?" zero":""}${prevActive?" active":""}" data-offset="-1"${prevDisabledAttr}${prevTitleAttr}><span class="date-num">Yesterday</span><span class="date-day">(${prevDayName})</span>${!prevMissing ? `<span class="date-snow">❄${Number(prevSnow).toFixed(1)}cm</span>` : `<span class="date-snow">—</span>`}</button>`;
   const daysBlock = dates.map((d,i)=>{
     let label;
     if(i===0) label="Today";
@@ -3267,8 +3339,15 @@ function syncDateButtonsActive(){
   });
   document.querySelectorAll("#map-date-btns .date-card").forEach(b=>{
     const o = parseInt(b.dataset.offset,10);
-    if(Number.isNaN(o) || o < 0) return;
+    if(Number.isNaN(o)) return;
     b.classList.toggle("is-active", o===targetDayOffset);
+  });
+  document.querySelectorAll("#tw-strip-grid .tw-strip-cell").forEach(function(cell){
+    const offRaw = cell.getAttribute("data-off");
+    if(offRaw==null) return;
+    const off = parseInt(offRaw,10);
+    if(Number.isNaN(off)) return;
+    cell.classList.toggle("tw-strip-cell--active", off===targetDayOffset);
   });
   scheduleEnsureDateStripVisible();
 }
@@ -3690,6 +3769,20 @@ function getSnowfallForDisplay(resortId, dayOffset){
   let cm = modelCm;
   let source = modelCm!=null ? "model" : null;
   let sourceTitle = null;
+  if(dayOffset===-1){
+    const pd = getPrevDayDisplayForResort(resortId, 0, daily, r);
+    const closeCm = prevDayCloseCm(pd);
+    if(pd && closeCm!=null){
+      return {
+        cm: closeCm,
+        fromNearby: !!pd.sourceNearby,
+        nearbyKm: null,
+        nearbyElevDiff: null,
+        source: pd.sourceKind==="amedas" ? "jma_observed" : (pd.sourceKind==="jma-est" ? "jma_observed" : "model"),
+        sourceTitle: pd.sourceLabel||null
+      };
+    }
+  }
   if(dayOffset===0){
     const mesh = jmaMeshSnowCache[resortId];
     const meshCm = mesh&&mesh.cm!=null ? mesh.cm : null;
@@ -4111,28 +4204,32 @@ function renderTopWeeklyStrip(){
   const dates = getDates();
   const prevCal = new Date(dates[0]);
   prevCal.setDate(prevCal.getDate()-1);
-  const prevMd = (prevCal.getMonth()+1)+"/"+prevCal.getDate();
   const prevWd = dayNames[prevCal.getDay()];
+  const prevSelectable = yesterdayDaySelectable();
   const medians = new Array(8).fill(null);
+  let medPrevH24 = null;
   if(top10.length>0){
     const col0 = [];
+    const col0h24 = [];
     const cols = [[],[],[],[],[],[],[]];
     top10.forEach(function(r){
       const daily = weatherCache[r.id];
       if(!daily||daily==="loading") return;
-      const p = getPrevDayDisplayForResort(r.id, targetDayOffset, daily, r);
-      col0.push(p&&p.total!=null ? p.total : null);
+      const p = getPrevDayDisplayForResort(r.id, 0, daily, r);
+      col0.push(prevDayCloseCm(p));
+      col0h24.push(prevDay24hCm(p));
       for(let i=0;i<7;i++){
         cols[i].push(getSnowfallAdjusted(daily,r,i));
       }
     });
     medians[0] = medianCm(col0);
+    medPrevH24 = medianCm(col0h24);
     for(let i=0;i<7;i++) medians[i+1] = medianCm(cols[i]);
   }
   let maxM = 0;
   medians.forEach(function(m){ if(m!=null && m>maxM) maxM = m; });
   if(maxM<=0) maxM = 1;
-  const slots = [{ slot:"prev", label:prevMd, wd:prevWd, off:null, med:medians[0] }].concat(
+  const slots = [{ slot:"prev", label:"Yesterday", wd:prevWd, off:prevSelectable?-1:null, med:medians[0], medH24:medPrevH24 }].concat(
     dates.slice(0,7).map(function(d,i){
       return { slot:"d"+i, label:(d.getMonth()+1)+"/"+d.getDate(), wd:dayNames[d.getDay()], off:i, med:medians[i+1] };
     })
@@ -4142,9 +4239,14 @@ function renderTopWeeklyStrip(){
     const h = s.med!=null ? Math.round((s.med/maxM)*100) : 0;
     const hClamped = Math.max(2, Math.min(100, isFinite(h)?h:0));
     const valStr = s.med!=null ? (s.med>=10 ? s.med.toFixed(0) : s.med.toFixed(1)) : "—";
+    let stripTitle = "";
+    if(s.slot==="prev" && (s.med!=null || s.medH24!=null)){
+      stripTitle = ' title="TOP10 median 15–24h '+fmtSnowCmShort(s.med)+" / 24h "+fmtSnowCmShort(s.medH24)+'"';
+    }
     const click = s.off===null ? "" : ' onclick="setTargetDayOffset('+s.off+')"';
-    const prevClass = s.slot==="prev" ? " tw-strip-cell--prev" : "";
-    return `<div class="tw-strip-cell${prevClass}${active?" tw-strip-cell--active":""}" data-slot="${s.slot}" role="button" aria-disabled="${s.off===null?"true":"false"}"${click}>
+    const prevClass = s.slot==="prev" ? " tw-strip-cell--prev"+(s.off===null?" tw-strip-cell--disabled":"") : "";
+    const offAttr = s.off===null ? "" : ' data-off="'+s.off+'"';
+    return `<div class="tw-strip-cell${prevClass}${active?" tw-strip-cell--active":""}" data-slot="${s.slot}"${offAttr}${stripTitle} role="button" aria-disabled="${s.off===null?"true":"false"}"${click}>
       <div class="tw-strip-date">${s.label}</div>
       <div class="tw-strip-wd">${s.wd}</div>
       <div class="tw-strip-bar-wrap"><div class="tw-strip-bar" style="height:${s.med!=null?hClamped+"%":"2px"}"></div></div>
@@ -4241,9 +4343,7 @@ function renderTop10(){
   });
   const top10 = sorted.slice(0,10);
 
-  const dates = getDates();
-  const d = dates[targetDayOffset];
-  const dateStr = `${d.getMonth()+1}/${d.getDate()}`;
+  const dateStr = getTargetDayTitleEn();
   const loading = Object.values(weatherCache).some(v=>v==="loading");
   const subEl = document.getElementById("top-sub");
   const regionLabel = REGION_LABELS_EN[topActiveRegion] || "All Japan";
@@ -4328,6 +4428,7 @@ function renderTop10(){
     renderTopWeeklyStrip();
     return;
   }
+  const yesterdayView = targetDayOffset===-1;
   listEl.innerHTML = top10.map((r,i)=>{
     const daily = weatherCache[r.id];
     const ps = calcPowderScore(daily,r,targetDayOffset);
@@ -4335,22 +4436,29 @@ function renderTop10(){
     const rankClass = rank===1?"top-1":rank===2?"top-2":rank===3?"top-3":"";
     const snowD = getSnowfallForDisplay(r.id, targetDayOffset);
     const snowCm = snowD.cm!=null ? Math.round(snowD.cm) : null;
+    const pdY = yesterdayView ? getPrevDayDisplayForResort(r.id, 0, daily, r) : null;
+    const pairTxt = pdY ? formatPrevDaySnowPairText(pdY, true) : "—";
+    const srcLbl = pdY && pdY.sourceLabel ? " · "+pdY.sourceLabel : "";
+    const nearLbl = pdY && pdY.sourceNearby ? " (nearby)" : "";
     const tempMin = Math.round(daily.temperature_2m_min[getDayIndex(daily,targetDayOffset)]??0);
     const sw = ps.summitWind;
     const wDir = windDir(sw.summitDir);
     const inSeason = isResortInSeason(r);
+    const metaHtml = yesterdayView
+      ? `<div class="top-card-meta top-card-meta--yesterday">❄ ${pairTxt}${nearLbl}${srcLbl}</div>`
+      : `<div class="top-card-meta">❄️ ${snowCm!=null?snowCm+"cm":"—"} · 💨 Summit ~${sw.summit}km/h${wDir?" "+wDir:""} · 🌡️ ${tempMin}°C</div>`;
+    const scoreHtml = yesterdayView
+      ? `<div class="top-card-score top-card-score--muted" title="Yesterday view sorts by observed overnight snow"><div class="top-card-score-num">—</div><div class="top-card-score-label">Obs</div></div>`
+      : `<div class="top-card-score ${scoreClass(ps.score)}"><div class="top-card-score-num">${ps.score}</div><div class="top-card-score-label">${scoreGrade(ps.score)}</div></div>`;
     return `<div class="top-card ${inSeason?"":"operating-closed"}" onclick="showMapView(${r.id})">
       <div class="top-card-rank ${rankClass}">${rank}</div>
       <div class="top-card-body">
         <div class="top-card-name">${displayNameEn(r)}${inSeason?"":' <span class="badge-closed">Closed</span>'}</div>
         ${r.name&&displayNameEn(r)!==r.name ? `<div class="resort-name-signs" title="As on road signs in Japan">As on road signs: ${r.name}</div>` : ""}
         <div class="top-card-pref">${getPrefEn(r.pref)} · TOP ${r.elevation?.top||"-"}m</div>
-        <div class="top-card-meta">❄️ ${snowCm!=null?snowCm+"cm":"—"} · 💨 Summit ~${sw.summit}km/h${wDir?" "+wDir:""} · 🌡️ ${tempMin}°C</div>
+        ${metaHtml}
       </div>
-      <div class="top-card-score ${scoreClass(ps.score)}">
-        <div class="top-card-score-num">${ps.score}</div>
-        <div class="top-card-score-label">${scoreGrade(ps.score)}</div>
-      </div>
+      ${scoreHtml}
     </div>`;
   }).join("");
   renderTopWeeklyStrip();
@@ -4438,9 +4546,12 @@ function renderList(){
     const inSeason = isResortInSeason(r);
     const jpdCard = getPrevDayDisplayForResort(r.id, targetDayOffset, daily, r);
     const prevDayLabel = (jpdCard && jpdCard.jst) ? formatJstCalendarShort(jpdCard.jst) : "prev day";
-    const prevDayVal = (jpdCard && jpdCard.total!=null) ? `${jpdCard.total.toFixed(1)}cm` : "—";
+    const prevDayVal = (jpdCard && prevDayCloseCm(jpdCard)!=null) ? `${prevDayCloseCm(jpdCard).toFixed(1)}cm` : "—";
+    const prevDayVal24 = (jpdCard && prevDay24hCm(jpdCard)!=null) ? `${prevDay24hCm(jpdCard).toFixed(1)}cm` : "—";
     const prevDaySrc = (jpdCard && jpdCard.sourceNearby) ? "<span class=\"snow-depth-source\"> (nearby)</span>" : "";
-    const prevDayInline = `Snow after closing: <strong>${prevDayVal}</strong>${prevDaySrc}`;
+    const prevDayInline = targetDayOffset===-1
+      ? `Yesterday: <strong>${formatPrevDaySnowPairText(jpdCard, true)}</strong>${prevDaySrc}`
+      : `Snow after closing: <strong>${prevDayVal}</strong> · 24h <strong>${prevDayVal24}</strong>${prevDaySrc}`;
     const prevKind = jpdCard && jpdCard.sourceKind;
     const prevSourceTag = targetDayOffset===0
       ? (prevKind==="amedas" ? "(AMeDAS · 15–24h)" : "(JMA)")

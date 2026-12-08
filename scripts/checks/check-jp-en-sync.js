@@ -51,6 +51,11 @@ const pairs = [
   ["AmedasNearby.yesterdayMaxFor(", "AmedasNearby.yesterdayMaxFor("],
   ["AmedasNearby.afterTotalFor(", "AmedasNearby.afterTotalFor("],
   ["AmedasNearby.prevDayFor(", "AmedasNearby.prevDayFor("],
+  ["function prevDayCloseCm(", "function prevDayCloseCm("],
+  ["function prevDay24hCm(", "function prevDay24hCm("],
+  ["function formatPrevDaySnowPairText(", "function formatPrevDaySnowPairText("],
+  ["prev_day_15_24_snow_cm_est", "prev_day_15_24_snow_cm_est"],
+  ["function yesterdayDaySelectable(", "function yesterdayDaySelectable("],
   ["function jmaSnowfallObsFresh", "function jmaSnowfallObsFresh"],
   // 気象庁の積雪深・日最深・降雪にも同じ 72 時間ガードを掛ける（JA/EN で同一）
   ["function jmaTimeFresh", "function jmaTimeFresh"],
